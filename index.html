@@ -1,0 +1,65 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mô phỏng VRAM cho LLM</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f9;color:#18243a;font:15px/1.5 system-ui;margin:0;font-variant-numeric:tabular-nums}main{max-width:1100px;margin:auto;padding:40px 22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin-bottom:26px}h1,h2,p{margin:0}h1{font-size:clamp(24px,4vw,34px);letter-spacing:-1px}h2{font-size:19px}small,p,.ends{color:#56667e;font-size:13px}button,select,input{font:inherit;color:inherit}button,select,input[type=number]{background:white;border:1px solid #d6deea;padding:8px 12px;border-radius:10px;cursor:pointer}button:hover{border-color:#285ce5}button[aria-pressed=true]{color:#194cce;background:#edf3ff;border-color:#3466ed;box-shadow:inset 0 0 0 1px #3466ed}button small{display:block;margin-top:4px;font-weight:400}article,.models,.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}.models,.pair{gap:10px;margin-top:14px}.models button{text-align:left;font-weight:700;padding:14px 12px}section{border:1px solid #e0e5ee;background:white;border-radius:20px;padding:26px;min-width:0}label,.label{font-weight:600}.control{margin-top:25px}output,.blue{color:#2154d3;font-weight:700}input[type=range]{width:100%;margin:16px 0 0;appearance:none;height:7px;border-radius:8px;cursor:pointer;background:linear-gradient(to right,#3767e6 var(--pct),#e4eaf5 var(--pct))}input::-webkit-slider-thumb{appearance:none;width:19px;height:19px;border:3px solid white;border-radius:50%;background:#265ce3;box-shadow:0 1px 5px #1c459e70}.ends{margin-top:3px}details{margin-top:21px;border-top:1px solid #e5eaf1;padding-top:15px}summary{cursor:pointer;font-weight:600;font-size:14px}.pair label{font-size:13px}input[type=number]{width:100%;margin:5px 0;cursor:text}.dark{background:#14233d;color:white;border:0}.dark p,.dark small{color:#bfd0e8}.big{font-size:clamp(40px,6vw,62px);font-weight:700;letter-spacing:-2px;color:#88efd4;line-height:1.3;margin:8px 0}.bar{height:16px;display:flex;overflow:hidden;border-radius:6px;margin:25px 0 18px}.bar i{transition:width .12s}.legend .row{margin:10px 0;font-size:14px}.dot{width:10px;height:10px;display:inline-block;border-radius:3px;margin-right:9px}.total{border-top:1px solid #ffffff30;padding-top:15px;margin-top:17px}.bottom{margin-top:18px}.gpu{margin-top:15px;display:grid;grid-template-columns:1.2fr 2fr 1fr;align-items:center;gap:14px;font-size:14px}.track{background:#edf0f7;border-radius:6px;overflow:hidden;height:10px}.track div{height:100%}.status{text-align:right;font-weight:600}.note{margin-top:18px}.badge{font-size:11px;font-weight:700;letter-spacing:1.6px;color:#2456cc}.dark .badge{color:#88efd4}#hint{margin-top:12px}#reset{white-space:nowrap;font-size:13px}a{color:#254eb8}
+[data-tip]{position:relative}[data-tip] label,.legend [data-tip]{text-decoration:underline dotted #9aa8bf;text-underline-offset:3px;cursor:help}
+[data-tip]:hover::after,[data-tip]:focus-within::after{content:attr(data-tip);position:absolute;left:0;bottom:calc(100% + 8px);z-index:9;width:max-content;max-width:min(320px,80vw);background:#18243a;color:#fff;font-size:13px;font-weight:400;line-height:1.45;padding:9px 12px;border-radius:9px;box-shadow:0 6px 20px #0003;pointer-events:none;text-align:left;letter-spacing:0}
+.dark [data-tip]::after{background:#fff!important;color:#18243a!important}.models button:last-child::after,.pair label:last-child::after{left:auto!important;right:0}
+@media(max-width:780px){article{grid-template-columns:1fr}main{padding:20px 12px}section{padding:19px}.gpu{grid-template-columns:1.5fr 1fr;gap:4px}.track{grid-row:2;grid-column:1/-1}.models button{font-size:14px;padding:10px 8px}.row{flex-wrap:wrap}}
+</style>
+<main>
+<header><div><div class="badge">LLM / GPU</div><h1>Mô phỏng bộ nhớ GPU</h1></div><button id="reset">↺ Đặt lại</button></header>
+<article><section>
+<h2>Chọn mô hình</h2>
+<div class="models"><button id="m7" data-tip="Mô hình 7 tỷ tham số, trọng số FP16 (2 byte/tham số) ≈ 14 GB. Có 32 lớp nên KV cache mỗi token nhỏ, phục vụ được nhiều hội thoại hơn.">Salamandra-7B<small>FP16 · 14 GB</small></button><button id="m40" data-tip="Mô hình 40 tỷ tham số, lượng tử hóa AWQ 4-bit ≈ 22 GB. Có 48 lớp nên mỗi token tốn KV cache nhiều hơn 7B, đổi lại chất lượng trả lời thường tốt hơn.">ALIA-40B<small>AWQ 4-bit · 22 GB</small></button></div>
+<div class="control row" data-tip="Kiểu số dùng để lưu KV cache (khóa/giá trị attention của các token đã xử lý). FP8 dùng 1 byte, bằng nửa FP16/BF16, nên chứa gấp đôi token; có thể giảm nhẹ chất lượng và cần GPU hỗ trợ FP8."><label for="kv">Độ chính xác KV cache</label><select id="kv"><option value="2">FP16 / BF16</option><option value="1">FP8</option></select></div>
+<div class="control" data-tip="Độ dài ngữ cảnh mỗi hội thoại giữ trong bộ nhớ. KV cache tăng tuyến tính theo số token: gấp đôi token thì gấp đôi VRAM cho mỗi hội thoại. Tối đa 8.192 với 7B, 32.768 với 40B."><div class="row"><label for="tokens">Token lưu mỗi hội thoại</label><output id="tok"></output></div>
+<input type="range" id="tokens" min="256" max="8192" step="256" value="4096"><div class="ends row"><span>256</span><span id="maxTok"></span></div>
+<p>Gồm chỉ dẫn hệ thống, lịch sử, câu hỏi và phần trả lời đã sinh.</p></div>
+<div class="control" data-tip="Số yêu cầu GPU xử lý cùng lúc, mỗi yêu cầu giữ KV cache riêng. Đây là số người đang chờ phản hồi, không phải tổng số người truy cập."><div class="row"><label for="users">Hội thoại đồng thời</label><output id="count"></output></div>
+<input type="range" id="users" min="1" max="500" value="40"><div class="ends row"><span>1</span><span>500</span></div></div>
+<div class="control" data-tip="Phần VRAM để trống phòng phân mảnh bộ nhớ, tải tăng đột biến và tiến trình khác. Ví dụ 10% nghĩa là chỉ dùng tối đa 90% VRAM."><div class="row"><label for="reserve">VRAM dự phòng</label><output id="margin"></output></div><input type="range" min="0" max="30" value="10" id="reserve"><div class="ends row"><span>0%</span><span>30%</span></div></div>
+<details><summary>Điều chỉnh giả định</summary><div class="pair"><label data-tip="Bộ nhớ cố định ngoài trọng số và KV cache: CUDA context, buffer kích hoạt, thư viện của engine phục vụ (vLLM, TGI…). Mặc định 3 GB cho 7B, 4 GB cho 40B.">Bộ nhớ chạy (GB)<input type="number" min="0" max="100" step=".5" id="over"></label><label data-tip="Tỷ lệ người trực tuyến đang thực sự chờ mô hình sinh câu trả lời. Ví dụ 20%: 40 hội thoại đồng thời ≈ 200 người trực tuyến. Không ảnh hưởng đến VRAM.">Tỷ lệ đang sinh (%)<input type="number" min="1" max="100" id="active" value="100"></label></div><p>Mỗi người đang sinh phản hồi có một yêu cầu. Tỷ lệ này chỉ dùng để quy đổi ra số người trực tuyến.</p></details>
+</section>
+<section class="dark" aria-live="polite"><div class="badge" id="title">GPU ĐỀ XUẤT</div><div class="big" id="size"></div>
+<h2 id="card"></h2><p id="hint"></p>
+<div class="bar" id="bar"></div><div class="legend" id="legend"></div>
+<div class="row total"><b>VRAM tối thiểu có dự phòng</b><b id="min"></b></div>
+<p style="margin-top:16px" id="per"></p><p style="margin-top:9px" id="online"></p></section></article>
+<section class="bottom"><h2>GPU nào đủ bộ nhớ?</h2><p>Số hội thoại tối đa theo VRAM ở cấu hình đã chọn, sau khi trừ dự phòng.</p><div id="gpus"></div>
+<details><summary>Cách tính và giới hạn</summary><p class="note" id="formula"></p><p class="note">KV mỗi token = 2 × số lớp × 8 đầu KV × 128 × số byte mỗi phần tử. FP8 dùng 1 byte, FP16/BF16 dùng 2 byte. Cần kiểm tra hỗ trợ FP8 và chất lượng trên hệ thống thực tế.</p>
+<p class="note">1 GB = 10⁹ byte. 1 KiB = 1.024 byte. Mỗi hội thoại dùng cùng số token, không chia sẻ cache. Khi chuyển về 7B, số token được giới hạn ở 8.192. Trọng số và bộ nhớ chạy là ước tính. Đề xuất chọn mức nhỏ nhất trong danh sách, chỉ xét dung lượng. Với nhiều GPU, cần tính thêm chi phí phân chia mô hình và bộ nhớ riêng trên từng GPU.</p>
+<p class="note">Cấu hình gốc trên Hugging Face · <a href="https://huggingface.co/BSC-LT/salamandra-7b/blob/main/config.json">Salamandra-7B</a> · <a href="https://huggingface.co/BSC-LT/ALIA-40b/blob/main/config.json">ALIA-40B</a></p></details></section>
+<p class="note">Đây là mô phỏng dung lượng. Tốc độ sinh token, thời gian chờ và số người phục vụ thực tế cần được đo bằng thử tải.</p></main>
+<script>
+const $=id=>document.getElementById(id),fmt=(v,d=2)=>v.toLocaleString('vi-VN',{maximumFractionDigits:d}),put=(id,v)=>$(id).textContent=v;
+const cards=[[24,'L4'],[32,'32 GB'],[40,'A100'],[48,'L40S'],[80,'H100'],[96,'H100 NVL'],[141,'H200']];
+let large=false;
+function pick(l){
+ large=l;
+ $('m7').setAttribute('aria-pressed',!l);$('m40').setAttribute('aria-pressed',l);
+ $('tokens').max=l?32768:8192;$('tokens').value=Math.min(+$('tokens').value,+$('tokens').max);
+ $('over').value=l?4:3;render()
+}
+function read(id){let i=$(id);return Math.max(+i.min,Math.min(+i.max,+i.value))}
+function render(){
+ const n=read('users'),t=read('tokens'),r=read('reserve')/100,w=large?22:14,o=read('over'),b=2*(large?48:32)*8*128*+$('kv').value,k=t*b/1e9,used=w+o+n*k,need=used/(1-r),up=Math.ceil(need*100)/100;
+ const cap=g=>Math.max(0,Math.floor((g*(1-r)-w-o)/k+1e-9)),best=cards.find(([g])=>cap(g)>=n);
+ document.querySelectorAll('[type=range]').forEach(i=>i.style.setProperty('--pct',100*(i.value-i.min)/(i.max-i.min)+'%'));
+ put('tok',fmt(t)+' token');put('maxTok',fmt(+$('tokens').max));put('count',fmt(n)+' lượt');put('margin',fmt(r*100)+'%');
+ put('title',best?'GPU ĐỀ XUẤT':'TỔNG VRAM TỐI THIỂU');put('size',(best?best[0]:fmt(up))+' GB');
+ put('card',best?(best[0]===32?'GPU 32 GB':'NVIDIA '+best[1]):'Vượt các GPU trong bảng');
+ put('hint',best?'Tối đa '+fmt(cap(best[0]))+' hội thoại theo bộ nhớ · Còn '+fmt(Math.max(0,best[0]*(1-r)-used))+' GB ngoài dự phòng.':'Cần GPU lớn hơn, chia tải hoặc giảm số token và hội thoại.');
+ const parts=[['Trọng số mô hình',w,'#729bff','Tham số của mô hình nạp vào GPU, cố định theo mô hình đã chọn.'],['KV cache',n*k,'#65dfbf','Khóa/giá trị attention của mọi token = KV mỗi hội thoại × số hội thoại đồng thời.'],['Bộ nhớ chạy',o,'#ffbf72','Overhead của engine và CUDA, chỉnh trong mục “Điều chỉnh giả định”.'],['Dự phòng tối thiểu',need-used,'#a199d9','VRAM để trống theo tỷ lệ dự phòng đã chọn.']];
+ $('bar').innerHTML=parts.map(([s,v,c])=>'<i style="background:'+c+';width:'+v/need*100+'%"></i>').join('');
+ $('legend').innerHTML=parts.map(([s,v,c,d])=>'<div class="row"><span data-tip="'+d+'"><i class="dot" style="background:'+c+'"></i>'+s+'</span><b>'+fmt(v)+' GB</b></div>').join('');
+ put('min',fmt(up)+' GB');put('per','KV mỗi hội thoại · '+fmt(b/1024)+' KiB/token × '+fmt(t)+' token ≈ '+fmt(k,3)+' GB.');
+ put('online',fmt(n)+' người đang nhận phản hồi ≈ '+fmt(Math.round(n*100/read('active')))+' người trực tuyến nếu '+fmt(read('active'))+'% đang sinh phản hồi.');
+ $('gpus').innerHTML=cards.map(([g,name])=>{const m=cap(g),ok=m>=n,c=ok?'#077963':'#b8492c';return '<div class="gpu"><b>'+(g===32?'GPU 32 GB':name+' · '+g+' GB')+'</b><div class="track"><div style="background:'+c+';width:'+Math.min(100,100*m/n)+'%"></div></div><div class="status" style="color:'+c+'">'+fmt(m)+' lượt · '+(ok?'Đủ':'Thiếu')+'</div></div>'}).join('');
+ put('formula','VRAM tối thiểu = (trọng số + bộ nhớ chạy + KV mỗi hội thoại × số hội thoại) / (1 − tỷ lệ dự phòng) = ('+w+' + '+fmt(o)+' + '+fmt(k,6)+' × '+n+') / '+fmt(1-r)+' ≈ '+fmt(up)+' GB. Mô hình có '+(large?48:32)+' lớp. Kết quả tối thiểu làm tròn lên 0,01 GB.')
+}
+document.querySelectorAll('[data-tip]').forEach(e=>(e.querySelector('input,select')||e).setAttribute('aria-description',e.dataset.tip));
+$('m7').onclick=()=>pick(false);$('m40').onclick=()=>pick(true);
+document.querySelectorAll('input,select').forEach(i=>{i.oninput=render;i.onchange=()=>{if(i.type==='number')i.value=read(i.id);render()}});
+$('reset').onclick=()=>{$('kv').value=2;$('tokens').value=4096;$('users').value=40;$('reserve').value=10;$('active').value=100;pick(false)};pick(false)
+</script></html>
